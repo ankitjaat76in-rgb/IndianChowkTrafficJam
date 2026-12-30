@@ -1,0 +1,17 @@
+{
+  "name": "indian-chowk-traffic-jam",
+  "version": "1.0.0",
+  "description": "Indian Chowk: Traffic Jam — 100% offline 2.5D traffic puzzle game with 1,000 levels wrapped with Capacitor for Android.",
+  "private": true,
+  "scripts": {
+    "sync:www": "mkdir -p www && cp index.html www/index.html",
+    "cap:sync": "npm run sync:www && npx cap copy android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

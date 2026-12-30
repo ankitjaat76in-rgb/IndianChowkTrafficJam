@@ -1,0 +1,133 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: Sync single-file game into www/
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add Android platform (if missing)
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Configure offline portrait AndroidManifest.xml
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+
+          # 1. Remove INTERNET permission so the app runs 100% offline
+          text = re.sub(
+              r'\s*<uses-permission\s+android:name="android\.permission\.INTERNET"\s*/>\s*',
+              "\n",
+              text,
+          )
+
+          # 2. Ensure hardware acceleration is enabled on <application>
+          if 'android:hardwareAccelerated=' not in text:
+              text = re.sub(
+                  r'<application\b',
+                  '<application android:hardwareAccelerated="true"',
+                  text,
+                  count=1,
+              )
+
+          # 3. Lock MainActivity to portrait orientation
+          def patch_activity(match):
+              tag = match.group(0)
+              if 'android:screenOrientation=' in tag:
+                  tag = re.sub(
+                      r'android:screenOrientation="[^"]*"',
+                      'android:screenOrientation="portrait"',
+                      tag,
+                  )
+              else:
+                  tag = tag[:-1] + ' android:screenOrientation="portrait">'
+              return tag
+
+          text = re.sub(
+              r'<activity\b[^>]*MainActivity[^>]*>',
+              patch_activity,
+              text,
+              count=1,
+              flags=re.DOTALL,
+          )
+
+          manifest.write_text(text, encoding="utf-8")
+          print("Patched AndroidManifest.xml:\n" + text)
+          PY
+
+      - name: Copy web assets to Android project
+        run: npx cap copy android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK to IndianChowk-500.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk IndianChowk-500.apk
+          ls -lh IndianChowk-500.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IndianChowk-500-APK
+          path: IndianChowk-500.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Indian Chowk v1.0.${{ github.run_number }}
+          body: |
+            Automated offline Android APK build for **Indian Chowk: Traffic Jam** (1,000 Offline Levels • Easy / Medium / Hard / Mix Quick Play).
+
+            - **Direct download:** `IndianChowk-500.apk` below
+            - **Orientation:** Portrait (locked)
+            - **Rendering:** Hardware-accelerated Android WebView (2.5D High-DPI Canvas)
+            - **Offline:** Zero internet permissions required (100% offline)
+          files: IndianChowk-500.apk
+          make_latest: 'true'
